@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Vocabulary Shooting Game - 15 Levels</title>
+<style>
+  body { margin: 0; overflow: hidden; font-family: Arial, sans-serif; }
+  canvas { display: block; }
+  #resetButton {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    padding: 8px 12px;
+    font-size: 16px;
+    z-index: 10;
+    background-color: #fff;
+    border: 2px solid #000;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<button id="resetButton">Reset Level</button>
+<canvas id="gameCanvas"></canvas>
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let projectile = {
+  x: 0, y: 0, radius: 20,
+  vx: 0, vy: 0,
+  isMoving: false,
+  isAiming: false,
+  dragStartX: 0,
+  dragStartY: 0,
+  prevX: 0,
+  prevY: 0
+};
+
+let targets = [];
+let clouds = [];
+let currentLevelIndex = 0;
+let currentSet = null;
+
+// Expanded 15 levels with vocabulary words
+const levels = [
+  {
+    definition: "in an important way or to an important degree",
+    correctWord: "significantly",
+    options: ["surrounded", "deciduous", "resale"]
+  },
+  {
+    definition: "the selling of something purchased",
+    correctWord: "resale",
+    options: ["shading", "deciduous", "surrounded"]
+  },
+  {
+    definition: "confined on all sides",
+    correctWord: "surrounded",
+    options: ["deciduous", "significantly", "resale"]
+  },
+  {
+    definition: "shedding foliage at the end of the growing season",
+    correctWord: "deciduous",
+    options: ["surrounded", "resale", "lung"]
+  },
+  {
+    definition: "a covering that is intend to protect from damage or injury",
+    correctWord: "protection",
+    options: ["provide", "habitat", "deciduous"]
+  },
+  {
+    definition: "supply means of subsistence",
+    correctWord: "provide",
+    options: ["protection", "shading", "habitat"]
+  },
+  {
+    definition: "the type of environment in which an organism or group normally lives or occurs",
+    correctWord: "habitat",
+    options: ["wildlife", "species", "provide"]
+  },
+  {
+    definition: "all living things",
+    correctWord: "wildlife",
+    options: ["species", "habitat", "excess"]
+  },
+  {
+    definition: "An instrument used to tell time",
+    correctWord: "Clock",
+    options: ["Thermometer", "Ruler", "Compass"]
+  },
+  {
+    definition: "a specific kind of something",
+    correctWord: "species",
+    options: ["wildlife", "habitat", "excess"]
+  },
+  {
+    definition: "More than is needed",
+    correctWord: "excess",
+    options: ["species", "pollutant", "dust"]
+  },
+  {
+    definition: "waste matter that contaminates the water or air or soil",
+    correctWord: "pollutant",
+    options: ["dust", "harmful", "species"]
+  },
+  {
+    definition: " fine powdery material such as dry earth or pollen",
+    correctWord: "dust",
+    options: ["harmful", "filter", "quality"]
+  },
+  {
+    definition: "injurious to physical or mental health",
+    correctWord: "harmful",
+    options: ["filter", "quality", "pollutant"]
+  },
+  {
+    definition: "pass through",
+    correctWord: "filter",
+    options: ["quality", "dust", "pollutant"]
+  }
+];
+
+let mouseX = 0;
+let mouseY = 0;
+
+function resize() {
+  console.log('Resizing canvas...');
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  console.log(`Canvas size: ${canvas.width} x ${canvas.height}`);
+}
+
+function setupLevel() {
+  console.log('Setting up level...');
+  // Initialize projectile position relative to current canvas
+  projectile.x = canvas.width / 2;
+  projectile.y = canvas.height - 250;
+  projectile.vx = 0;
+  projectile.vy = 0;
+  projectile.isMoving = false;
+  projectile.isAiming = false;
+
+  // Generate clouds
+  clouds = [];
+  for (let i = 0; i < 15; i++) {
+    clouds.push({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height * 0.5,
+      radiusX: 40 + Math.random() * 30,
+      radiusY: 20 + Math.random() * 10,
+      speedX: (Math.random() - 0.5) * 0.5,
+      speedY: (Math.random() - 0.5) * 0.2
+    });
+  }
+
+  // Initialize level
+  currentSet = levels[currentLevelIndex];
+
+  // Prepare options including correct answer
+  const options = [...currentSet.options];
+  if (!options.includes(currentSet.correctWord)) {
+    options.push(currentSet.correctWord);
+  }
+
+  // Generate target positions with more spread
+  targets = [];
+  const areaPadding = 100;
+  for (let i = 0; i < options.length; i++) {
+    const xRangeMin = areaPadding;
+    const xRangeMax = canvas.width - areaPadding;
+    const yRangeMin = 150;
+    const yRangeMax = canvas.height / 2;
+    const x = Math.random() * (xRangeMax - xRangeMin) + xRangeMin;
+    const y = Math.random() * (yRangeMax - yRangeMin) + yRangeMin;
+    const vx = (Math.random() - 0.5) * 0.5;
+    const vy = (Math.random() - 0.5) * 0.5;
+    targets.push({
+      word: options[i],
+      x,
+      y,
+      baseX: x,
+      baseY: y,
+      width: 120,
+      height: 50,
+      vx,
+      vy
+    });
+  }
+}
+
+// Drawing functions
+function drawBackground() {
+  let gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  gradient.addColorStop(0, '#87CEFA');
+  gradient.addColorStop(1, '#FFFFFF');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+function drawClouds() {
+  ctx.fillStyle = 'white';
+  for (let c of clouds) {
+    c.x += c.speedX;
+    c.y += c.speedY;
+    if (c.x + c.radiusX < 0) c.x = canvas.width + c.radiusX;
+    if (c.x - c.radiusX > canvas.width) c.x = -c.radiusX;
+    if (c.y + c.radiusY < 0) c.y = canvas.height * 0.5 + c.radiusY;
+    if (c.y - c.radiusY > canvas.height * 0.5 + c.radiusY) c.y = -c.radiusY;
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, c.radiusX, c.radiusY, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawTargets() {
+  for (let t of targets) {
+    ctx.fillStyle = '#007BFF';
+    ctx.fillRect(t.x, t.y, t.width, t.height);
+    ctx.fillStyle = 'white';
+    ctx.font = '14px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText(t.word, t.x + t.width / 2, t.y + t.height / 2 + 5);
+  }
+}
+
+function drawProjectile() {
+  ctx.fillStyle = 'red';
+  ctx.beginPath();
+  ctx.arc(projectile.x, projectile.y, projectile.radius, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawAimLine() {
+  if (projectile.isAiming) {
+    ctx.strokeStyle = 'black';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(projectile.x, projectile.y);
+    ctx.lineTo(mouseX, mouseY);
+    ctx.stroke();
+  }
+}
+
+function drawQuestion() {
+  ctx.fillStyle = 'black';
+  ctx.font = '20px Arial';
+  ctx.textAlign = 'center';
+  ctx.fillText(currentSet.definition, canvas.width / 2, 50);
+}
+
+// Mouse events
+canvas.addEventListener('mousedown', (e) => {
+  if (!projectile.isMoving) {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    if (Math.hypot(x - projectile.x, y - projectile.y) <= projectile.radius) {
+      projectile.isAiming = true;
+      mouseX = x;
+      mouseY = y;
+    }
+  }
+});
+canvas.addEventListener('mouseup', (e) => {
+  if (projectile.isAiming) {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const dx = projectile.x - x;
+    const dy = projectile.y - y;
+    projectile.vx = dx * 0.2;
+    projectile.vy = dy * 0.2;
+    projectile.isMoving = true;
+    projectile.isAiming = false;
+  }
+});
+canvas.addEventListener('mousemove', (e) => {
+  if (projectile.isAiming) {
+    const rect = canvas.getBoundingClientRect();
+    mouseX = e.clientX - rect.left;
+    mouseY = e.clientY - rect.top;
+  }
+});
+
+// Touch support
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  if (!projectile.isMoving) {
+    const rect = canvas.getBoundingClientRect();
+    const touch = e.touches[0];
+    const x = touch.clientX - rect.left;
+    const y = touch.clientY - rect.top;
+    if (Math.hypot(x - projectile.x, y - projectile.y) <= projectile.radius) {
+      projectile.isAiming = true;
+      mouseX = x;
+      mouseY = y;
+    }
+  }
+});
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  if (projectile.isAiming) {
+    const rect = canvas.getBoundingClientRect();
+    const touch = e.touches[0];
+    mouseX = touch.clientX - rect.left;
+    mouseY = touch.clientY - rect.top;
+  }
+});
+canvas.addEventListener('touchend', (e) => {
+  e.preventDefault();
+  if (projectile.isAiming) {
+    const rect = canvas.getBoundingClientRect();
+    const touch = e.changedTouches[0];
+    const x = touch.clientX - rect.left;
+    const y = touch.clientY - rect.top;
+    const dx = projectile.x - x;
+    const dy = projectile.y - y;
+    projectile.vx = dx * 0.2;
+    projectile.vy = dy * 0.2;
+    projectile.isMoving = true;
+    projectile.isAiming = false;
+  }
+});
+
+// Collision detection functions
+function lineIntersectsLine(p1, p2, p3, p4) {
+  const den = (p4.y - p3.y) * (p2.x - p1.x) - (p4.x - p3.x) * (p2.y - p1.y);
+  if (den === 0) return false;
+  const ua = ((p4.x - p3.x) * (p1.y - p3.y) - (p4.y - p3.y) * (p1.x - p3.x)) / den;
+  const ub = ((p2.x - p1.x) * (p1.y - p3.y) - (p2.y - p1.y) * (p1.x - p3.x)) / den;
+  return ua >= 0 && ua <= 1 && ub >= 0 && ub <= 1;
+}
+
+function lineIntersectsRect(p1, p2, rx1, ry1, rx2, ry2) {
+  return (
+    lineIntersectsLine(p1, p2, { x: rx1, y: ry1 }, { x: rx2, y: ry1 }) ||
+    lineIntersectsLine(p1, p2, { x: rx2, y: ry1 }, { x: rx2, y: ry2 }) ||
+    lineIntersectsLine(p1, p2, { x: rx2, y: ry2 }, { x: rx1, y: ry2 }) ||
+    lineIntersectsLine(p1, p2, { x: rx1, y: ry2 }, { x: rx1, y: ry1 })
+  );
+}
+
+function resolveTargetCollisions() {
+  for (let i = 0; i < targets.length; i++) {
+    for (let j = i + 1; j < targets.length; j++) {
+      const t1 = targets[i];
+      const t2 = targets[j];
+      if (
+        t1.x < t2.x + t2.width &&
+        t1.x + t1.width > t2.x &&
+        t1.y < t2.y + t2.height &&
+        t1.y + t1.height > t2.y
+      ) {
+        // Swap velocities for bounce effect
+        const tempVx = t1.vx;
+        const tempVy = t1.vy;
+        t1.vx = t2.vx;
+        t1.vy = t2.vy;
+        t2.vx = tempVx;
+        t2.vy = tempVy;
+
+        // Move them apart to avoid sticking
+        const overlapX = Math.min(
+          t1.x + t1.width - t2.x,
+          t2.x + t2.width - t1.x
+        );
+        const overlapY = Math.min(
+          t1.y + t1.height - t2.y,
+          t2.y + t2.height - t1.y
+        );
+        if (overlapX < overlapY) {
+          t1.x -= overlapX / 2;
+          t2.x += overlapX / 2;
+        } else {
+          t1.y -= overlapY / 2;
+          t2.y += overlapY / 2;
+        }
+      }
+    }
+  }
+}
+
+function completeLevel() {
+  alert('Correct! Moving to the next level...');
+  currentLevelIndex++;
+  if (currentLevelIndex >= levels.length) {
+    alert('Congratulations! You completed all 15 levels!');
+    currentLevelIndex = 0;
+  }
+  setupLevel();
+}
+
+function draw() {
+  drawBackground();
+  drawClouds();
+
+  // Update target positions
+  for (let t of targets) {
+    t.x += t.vx;
+    t.y += t.vy;
+    if (t.x < 0 || t.x + t.width > canvas.width) t.vx *= -1;
+    if (t.y < 150 || t.y + t.height > canvas.height / 2) t.vy *= -1;
+  }
+
+  resolveTargetCollisions();
+  drawTargets();
+  drawProjectile();
+  drawQuestion();
+  drawAimLine();
+
+  if (projectile.isMoving) {
+    // Save previous position
+    projectile.prevX = projectile.x;
+    projectile.prevY = projectile.y;
+
+    // Physics
+    projectile.vy += 0.4;
+    projectile.x += projectile.vx;
+    projectile.y += projectile.vy;
+
+    // Bounce walls
+    if (projectile.x - projectile.radius < 0) {
+      projectile.x = projectile.radius;
+      projectile.vx *= -1;
+    }
+    if (projectile.x + projectile.radius > canvas.width) {
+      projectile.x = canvas.width - projectile.radius;
+      projectile.vx *= -1;
+    }
+
+    // Bounce off floor
+    if (projectile.y + projectile.radius > canvas.height) {
+      projectile.y = canvas.height - projectile.radius;
+      projectile.vy *= -0.6;
+      if (Math.abs(projectile.vy) < 1) {
+        projectile.vx *= 0.6;
+        projectile.vy = 0;
+        projectile.isMoving = false;
+      }
+    }
+
+    // Check collision with targets
+    for (let t of targets) {
+      if (
+        lineIntersectsRect(
+          { x: projectile.prevX, y: projectile.prevY },
+          { x: projectile.x, y: projectile.y },
+          t.x, t.y, t.x + t.width, t.y + t.height
+        )
+      ) {
+        if (t.word === currentSet.correctWord) {
+          completeLevel();
+        } else {
+          alert('Wrong answer! Try again.');
+          // Reset projectile for another shot
+          projectile.x = canvas.width / 2;
+          projectile.y = canvas.height - 250;
+          projectile.vx = 0;
+          projectile.vy = 0;
+          projectile.isMoving = false;
+        }
+        break;
+      }
+    }
+  }
+
+  requestAnimationFrame(draw);
+}
+
+// Run setup after window loads with a slight delay to ensure correct sizing
+window.onload = () => {
+  resize(); // resize canvas first
+  console.log('Canvas size on load:', canvas.width, canvas.height);
+  setupLevel(); // initialize game objects AFTER resize
+  draw(); // start game loop
+};
+
+// Resize handler
+window.onresize = () => {
+  resize();
+  console.log('Resized:', canvas.width, canvas.height);
+  setupLevel();
+};
+</script>
+</body>
+</html>
